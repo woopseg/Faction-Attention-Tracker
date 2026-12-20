@@ -1,0 +1,38 @@
+{
+  "id": "faction-attention-tracker",
+  "title": "Faction Attention Tracker",
+  "description": "GM tool that tracks how much attention factions pay to the party: collisions, trace checks, configurable penalties, optional player view.",
+  "version": "0.4.0",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "OpenAI"
+    }
+  ],
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/main.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    },
+    {
+      "lang": "ru",
+      "name": "Русский",
+      "path": "lang/ru.json"
+    }
+  ],
+  "socket": true,
+  "url": "https://github.com/woopseg/Faction-Attention-Tracker",
+  "manifest": "https://github.com/woopseg/Faction-Attention-Tracker/releases/latest/download/module.json",
+  "download": "https://github.com/woopseg/Faction-Attention-Tracker/releases/download/v0.4.0/module.zip",
+  "bugs": "https://github.com/woopseg/Faction-Attention-Tracker/issues"
+}

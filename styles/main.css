@@ -1,0 +1,53 @@
+.faction-attention .window-content{padding:0;background:var(--color-bg);color:var(--color-text-primary)}
+.fat-shell{padding:14px;display:flex;flex-direction:column;gap:14px;min-height:100%;font-family:var(--font-primary)}
+.fat-shell header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--color-border-light-2);padding-bottom:10px}
+.fat-shell header h2{margin:0;border:0}.fat-shell header p{margin:3px 0 0;opacity:.7}.fat-shell nav,.fat-shell footer{display:flex;gap:6px;flex-wrap:wrap}
+.fat-bars{display:flex;flex-direction:column;gap:9px}.fat-row{display:grid;grid-template-columns:minmax(160px,1.1fr) 3fr 65px 32px;align-items:center;gap:10px}
+.fat-faction{border:0;background:transparent;text-align:left;display:flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fat-dot{display:inline-block;width:11px;height:11px;border-radius:50%;flex:none}
+.fat-track{height:12px;border-radius:20px;background:var(--color-border-light-2);overflow:hidden}.fat-fill{height:100%;border-radius:20px;transition:width .2s}.fat-value{text-align:right;font-variant-numeric:tabular-nums}.fat-chart{border-top:1px solid var(--color-border-light-2);padding-top:8px}.fat-chart h3{margin:0 0 8px}.fat-chart svg{width:100%;height:auto;max-height:250px}.fat-dialog{display:flex;flex-direction:column;gap:10px}.fat-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fat-actions button{min-height:48px}.fat-form{display:flex;flex-direction:column;gap:9px}.fat-form .form-group{display:flex;flex-direction:column;gap:4px}.fat-form input,.fat-form select,.fat-form textarea{width:100%}.fat-form textarea{min-height:60px}.fat-form fieldset{border:1px solid var(--color-border-light-2);padding:8px}.fat-form fieldset label{display:inline-block;margin:3px 12px 3px 0}.fat-check-join{margin:3px}
+@media(max-width:650px){.fat-row{grid-template-columns:1fr 2fr 55px}.fat-row>button:last-child{display:none}.fat-shell header{align-items:flex-start;flex-direction:column}}
+
+.fat-check-table { width: 100%; border-collapse: collapse; margin: .75rem 0; }
+.fat-check-table th, .fat-check-table td { padding: .35rem .45rem; border-bottom: 1px solid var(--color-border-light-2, #7776); text-align: left; }
+.fat-check-table input[type="number"] { width: 5rem; }
+.fat-check-table input[type="checkbox"] { width: auto; }
+
+.fat-banner{padding:8px 10px;border:1px solid var(--color-border-light-2,#7776);border-radius:6px;background:rgba(128,128,128,.12)}
+.fat-banner-error{border-color:#b33;background:rgba(190,40,40,.18)}
+.fat-banner-error div{margin-top:6px;display:flex;gap:6px}
+.fat-review{padding:12px;display:flex;flex-direction:column;gap:8px;font-family:var(--font-primary)}
+.fat-review h3{margin:0}
+.fat-flag{display:inline-block;font-size:.8em;padding:0 6px;border-radius:8px;background:rgba(128,128,128,.25)}
+.fat-preview{padding:8px;border:1px solid var(--color-border-light-2,#7776);border-radius:6px}
+.fat-actions-row{display:flex;gap:6px;flex-wrap:wrap}
+.fat-review .hint{opacity:.75;margin:0}
+button:focus-visible,.fat-shell input:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+/* rows: names flush left, bars always visible */
+.fat-row{grid-template-columns:minmax(150px,1.1fr) 3fr 150px 34px}
+.fat-faction{justify-content:flex-start;text-align:left;width:100%;min-width:0;padding-left:0;border:0;background:transparent;box-shadow:none}
+.fat-faction span.fat-dot{margin-left:2px}
+.fat-track{min-width:80px;background:rgba(128,128,128,.28)}
+.fat-value{text-align:right;display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}
+.fat-skills small{opacity:.8;min-height:1.1em}
+.fat-dropzone{border:1px dashed var(--color-border-light-2,#888);border-radius:6px;padding:8px;text-align:center;font-size:.9em;opacity:.85}
+.fat-dropzone.over{border-style:solid;background:rgba(128,128,128,.2);opacity:1}
+
+.fat-scroll{max-height:min(65vh,640px);overflow-y:auto;padding-right:8px;display:flex;flex-direction:column;gap:6px}
+.fat-skills{display:flex;flex-direction:column;gap:6px}
+
+/* window chrome */
+.fat-head{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:0 0 4px}
+.fat-head nav{display:flex;gap:6px;margin-left:auto}
+.fat-mode{font-size:.85em;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
+.fat-toggle{width:28px;height:28px;padding:0;line-height:1;flex:none}
+.fat-compact .fat-row{grid-template-columns:minmax(80px,1fr) minmax(60px,1.4fr) auto}
+.fat-compact .fat-row>:last-child:empty,.fat-compact .fat-row>span:last-child{display:none}
+.fat-compact .fat-track{height:6px}
+.fat-compact .fat-faction{font-size:.9em}
+.fat-compact .fat-value{font-size:.85em}
+.fat-compact{padding:4px}
+.fat-checklist{max-height:160px;overflow-y:auto;border:1px solid var(--color-border-light-2,#7776);border-radius:6px;padding:4px;display:flex;flex-direction:column;gap:2px}
+.fat-checklist label{display:flex;gap:6px;align-items:center}
+.fat-scale table{width:100%}
+.fat-scale input{width:100%;min-width:0}
