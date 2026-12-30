@@ -44,4 +44,4 @@ A GM tool that tracks how much attention each faction pays to the party. Collisi
 
 Use this Manifest URL in Foundry's **Install Module** dialog:
 
-https://github.com/woopseg/Faction-Attention-Tracker/releases/download/v0.4.0/module.json
+https://github.com/woopseg/Faction-Attention-Tracker/releases/download/v0.5.2/module.json
