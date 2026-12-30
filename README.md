@@ -1,6 +1,6 @@
 # Faction Attention Tracker
 
-**Version:** 0.4.0 · **Foundry VTT:** v14 · **Languages:** English, Russian
+**Version:** 0.5.2 · **Foundry VTT:** v14 · **Languages:** English, Russian
 **Systems:** Imperium Maledictum and WFRP 4e/5e use the system's own skill test; other systems use manual SL entry.
 
 A GM tool that tracks how much attention each faction pays to the party. Collisions raise attention, the group can try to cover its traces with a group check, failures and ignored traces raise it further.
@@ -16,6 +16,7 @@ A GM tool that tracks how much attention each faction pays to the party. Collisi
 
 ## Rules in short
 
+- Two scales: Scrutiny (0–100, trouble raises it) and Reputation (−100…100, trouble lowers it).
 - Collision: `ΔA = 50 / N × (D + L)`; attention is clamped to 0–100.
 - No trace attempt: `M(A) × K` (default K = 1.25).
 - Trace check: every active player with a character rolls an allowed skill. Group SL = sum. Success when group SL >= threshold (default 0, so +0 succeeds).

@@ -51,3 +51,18 @@ button:focus-visible,.fat-shell input:focus-visible{outline:2px solid currentCol
 .fat-checklist label{display:flex;gap:6px;align-items:center}
 .fat-scale table{width:100%}
 .fat-scale input{width:100%;min-width:0}
+
+/* The window keeps its size; the faction list scrolls inside it. */
+.faction-attention .window-content{display:flex;flex-direction:column;overflow:hidden}
+.faction-attention .fat-shell{flex:1 1 0;min-height:0;height:100%}
+.faction-attention .fat-shell>header,.faction-attention .fat-shell>footer,.faction-attention .fat-banner{flex:0 0 auto}
+.faction-attention .fat-bars{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:4px}
+.faction-attention .fat-row{flex:0 0 auto}
+.faction-attention .fat-compact .fat-bars{max-height:60vh}
+.fat-group{margin:6px 0 0;font-size:.85em;letter-spacing:.08em;text-transform:uppercase;opacity:.7;flex:0 0 auto}
+.fat-track-rep{position:relative}
+.fat-track-rep .fat-fill{position:absolute;top:0;border-radius:0}
+.fat-track-rep::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:currentColor;opacity:.6}
+.fat-classified{font-family:monospace;text-align:center;letter-spacing:.06em;padding:24px 8px;margin:0}
+.fat-reputation{display:flex;flex-direction:column;gap:6px}
+form:has(select[name="kind"] option[value="attention"]:checked) .fat-reputation{display:none}

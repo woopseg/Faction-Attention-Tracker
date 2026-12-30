@@ -6,7 +6,7 @@
  *   reader - another GM is active; this client shows the store read-only and refreshes on updateJournalEntry.
  *   error  - the stored data could not be read; nothing is ever written over it.
  */
-import { SCHEMA_VERSION, DEFAULT_FAILURE_TABLE, DIE_RE, SLUG_RE, COLOR_RE, ValidationError, migrateStore, makeSlug, uniqueSlug, modifierAt } from "./rules.mjs";
+import { SCHEMA_VERSION, DEFAULT_FAILURE_TABLE, DIE_RE, SLUG_RE, COLOR_RE, ValidationError, migrateStore, makeSlug, uniqueSlug, modifierAt, isReputation, clampValue, strength, reputationBand } from "./rules.mjs";
 import { ID, SOCKET, t, uid, clone, clamp, bus } from "./util.mjs";
 
 export const ABORT = Symbol("abort");
@@ -15,7 +15,7 @@ export const DEFAULTS = Object.freeze({
   doubleOnCritical: true, modifierRounding: "round",
   checkSkills: [], criticalFailureEnabled: true, critFailRange: "99-100", critSuccessRange: "1-5",
   bonusThreshold: 8, bonusMode: "reduce", bonusValue: 1,
-  visibility: "gm", chatWhisperBreakdown: true
+  visibility: "gm", chatWhisperBreakdown: true, repNames: null, repRounding: "floor"
 });
 
 export const emptyStore = () => ({ schemaVersion: SCHEMA_VERSION, revision: 0, factions: [], events: [], activeCheck: null, updatedAt: 0 });
@@ -48,7 +48,11 @@ export const isActiveGM = () => !!game.user?.isGM && game.users.activeGM?.isSelf
 export const canWrite = () => meta.mode === "writer";
 export const getFaction = (id, s = store) => s.factions.find((f) => f.id === id);
 export function roundingFn(o = options()) { return o.modifierRounding === "floor" ? Math.floor : o.modifierRounding === "ceil" ? Math.ceil : Math.round; }
-export function currentModifier(f, o = options()) { return modifierAt(f.attention, f.modifier, roundingFn(o)); }
+export function currentModifier(f, o = options()) { return modifierAt(strength(f), f.modifier, roundingFn(o)); }
+
+const REP_KEYS = ["enemy", "hostile", "wary", "neutral", "favour", "trust", "ally"];
+export const defaultRepNames = () => REP_KEYS.map((k) => t(`Rep_${k}`));
+export function repNames(o = options()) { return defaultRepNames().map((name, i) => o.repNames?.[i]?.trim() || name); }
 export function thresholdFor(f, o = options()) { return f.checkDifficulty === null || f.checkDifficulty === undefined ? Number(o.successThreshold) : Number(f.checkDifficulty); }
 export function takenSlugs(s = store, excludeId = null) {
   const set = new Set();
@@ -84,7 +88,10 @@ export function makeFaction(data = {}, { strict = true } = {}) {
     modifier,
     skills: Array.isArray(data.skills) ? data.skills.map(String) : [],
     checkDifficulty: cd === null || cd === undefined || cd === "" || !Number.isFinite(Number(cd)) ? null : Number(cd),
-    attention: clamp(data.attention),
+    kind: isReputation(data) ? "reputation" : "attention",
+    influenceKey: typeof data.influenceKey === "string" ? data.influenceKey : "",
+    actorIds: Array.isArray(data.actorIds) ? data.actorIds.filter((a) => typeof a === "string") : [],
+    attention: clampValue(data, data.attention),
     color: typeof data.color === "string" && COLOR_RE.test(data.color) ? data.color : "#b88746",
     description: String(data.description || ""),
     journalId: data.journalId || null,
@@ -250,10 +257,13 @@ export async function refreshRole() {
 
 /* ---------- public state for players ---------- */
 
+/* "classified": the data still reaches the players (drawings can show it), only the tracker hides it. */
 export function publicState() {
-  if (options().visibility !== "players") return null;
+  const visibility = options().visibility;
+  if (visibility !== "players" && visibility !== "classified") return null;
   return {
-    factions: store.factions.map((f) => ({ id: f.id, slug: f.slug, slugAliases: f.slugAliases ?? [], name: f.name, attention: f.attention, color: f.color })),
+    classified: visibility === "classified",
+    factions: store.factions.map((f) => ({ id: f.id, slug: f.slug, slugAliases: f.slugAliases ?? [], name: f.name, attention: f.attention, color: f.color, kind: f.kind, influenceKey: f.influenceKey })),
     updatedAt: store.updatedAt
   };
 }
@@ -263,22 +273,25 @@ export function broadcastPublic() { if (meta.mode === "writer") game.socket.emit
 export function applyPublic(payload) {
   if (game.user.isGM) return;
   if (!payload || typeof payload !== "object" || !Array.isArray(payload.factions)) publicCache = null;
-  else publicCache = { factions: payload.factions, updatedAt: payload.updatedAt || 0 };
+  else publicCache = { factions: payload.factions, classified: !!payload.classified, updatedAt: payload.updatedAt || 0 };
   bus.emit("changed");
+}
+
+function viewOf(f, value, o, gm) {
+  const out = { id: f.id, slug: f.slug, aliases: f.slugAliases ?? [], name: f.name, color: f.color, value, kind: isReputation(f) ? "reputation" : "attention", band: null, influenceKey: f.influenceKey || f.slug };
+  if (value === null) return out;
+  if (isReputation(f)) {
+    out.bandIndex = reputationBand(value);
+    out.bandCount = REP_KEYS.length;
+    out.band = repNames(o)[out.bandIndex];
+  } else if (gm) out.band = bandLabel(value, o);
+  return out;
 }
 
 /** One shape for the window and the enricher, whoever is looking. */
 export function viewModel() {
-  if (game.user.isGM) {
-    const o = options();
-    return {
-      available: true, isGM: true,
-      factions: store.factions.map((f) => ({ id: f.id, slug: f.slug, aliases: f.slugAliases ?? [], name: f.name, color: f.color, value: f.attention, band: bandLabel(f.attention, o) }))
-    };
-  }
-  if (!publicCache) return { available: false, isGM: false, factions: [] };
-  return {
-    available: true, isGM: false,
-    factions: publicCache.factions.map((f) => ({ id: f.id, slug: f.slug, aliases: f.slugAliases ?? [], name: f.name, color: f.color, value: Number.isFinite(f.attention) ? f.attention : null, band: null }))
-  };
+  const o = options();
+  if (game.user.isGM) return { available: true, isGM: true, classified: false, factions: store.factions.map((f) => viewOf(f, f.attention, o, true)) };
+  if (!publicCache) return { available: false, isGM: false, classified: false, factions: [] };
+  return { available: true, isGM: false, classified: publicCache.classified, factions: publicCache.factions.map((f) => viewOf(f, Number.isFinite(f.attention) ? f.attention : null, o, false)) };
 }

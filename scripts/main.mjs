@@ -1,4 +1,5 @@
-import { ID, SOCKET, t, esc, bus } from "./util.mjs";
+import { ID, SOCKET, t, esc, bus, fmt, CLASSIFIED } from "./util.mjs";
+import { syncInfluence } from "./influence.mjs";
 import { DEFAULTS, options, isActiveGM, meta, loadStore, persistMigration, refreshRole, onJournalChange, publicState, applyPublic, broadcastPublic, viewModel } from "./state.mjs";
 import { handleAnswerMessage, handleRequestMessage, wireRequestButton, sendPendingCheckRequests } from "./checks.mjs";
 import { openTracker } from "./ui.mjs";
@@ -16,7 +17,7 @@ function registerEnricher() {
       const f = vm.factions.find((x) => x.slug === key || x.aliases.includes(key));
       const span = document.createElement("span");
       span.dataset.fatHeat = key;
-      span.textContent = f && vm.available && Number.isFinite(f.value) ? `${f.value.toFixed(1)}%` : "—";
+      span.textContent = vm.classified ? CLASSIFIED : f && vm.available && Number.isFinite(f.value) ? fmt(f, f.value) : "—";
       return span;
     }
   });
@@ -55,6 +56,7 @@ Hooks.once("ready", async () => {
     try { await loadStore(); await persistMigration(); if (meta.mode === "writer") await sendPendingCheckRequests(); }
     catch (e) { console.error(`${ID} | load failed`, e); ui.notifications.error(t("StoreUnreadable")); }
     broadcastPublic();
+    syncInfluence();
   } else game.socket.emit(SOCKET, { type: "request-public-state" });
 });
 
@@ -74,3 +76,4 @@ Hooks.on("createChatMessage", async (msg) => {
 Hooks.on("renderChatMessageHTML", (msg, html) => { try { wireRequestButton(msg, html); } catch (e) { console.debug(e); } });
 
 bus.on("changed", refreshJournals);
+bus.on("changed", () => { if (game.ready && game.user.isGM) syncInfluence(); });

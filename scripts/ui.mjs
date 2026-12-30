@@ -1,7 +1,7 @@
 /** Tracker window (ApplicationV2), faction dialogs, settings, import/export. No jQuery, no V1. */
-import { collisionDelta, noAttemptPenalty, parseRanges, checkFailureTable, validateImport, uniqueSlug, makeSlug, ValidationError, DIE_RE } from "./rules.mjs";
-import { ID, t, uid, clone, clamp, esc, sign, pct, bus, dialogForm, notifyGM, saveFile } from "./util.mjs";
-import { store, meta, commit, ABORT, canWrite, getFaction, options, scaleOf, defaultScale, currentModifier, makeFaction, sanitizeStore, takenSlugs, broadcastPublic, loadStore } from "./state.mjs";
+import { isReputation, minValue, clampValue, diceValue, strength, influenceTens, collisionDelta, noAttemptPenalty, parseRanges, checkFailureTable, validateImport, uniqueSlug, makeSlug, ValidationError, DIE_RE } from "./rules.mjs";
+import { ID, t, uid, clone, clamp, esc, sign, fmt, fmtDelta, CLASSIFIED, bus, dialogForm, notifyGM, saveFile } from "./util.mjs";
+import { store, meta, commit, ABORT, canWrite, getFaction, options, scaleOf, defaultScale, currentModifier, makeFaction, sanitizeStore, takenSlugs, broadcastPublic, loadStore, repNames, defaultRepNames } from "./state.mjs";
 import { startGroupCheck, openReview } from "./checks.mjs";
 import { logChange, ensureLog } from "./log.mjs";
 import { systemSkillChoices, skillLabel, entryFromItem, canonicalEntry, hasNativeTest, compendiumSkillChoices } from "./adapters.mjs";
@@ -70,7 +70,9 @@ function makeAppClass() {
         this.root.addEventListener("click", (ev) => { const el = ev.target.closest("[data-action]"); if (el) onAction(el.dataset.action, el.dataset.id, this); });
       }
       this.root.className = `fat-shell${this.compact ? " fat-compact" : ""}`;
+      const scrolled = this.root.querySelector(".fat-bars")?.scrollTop ?? 0;
       this.root.innerHTML = shellHtml(this.compact);
+      requestAnimationFrame(() => { const list = this.root?.querySelector(".fat-bars"); if (list) list.scrollTop = scrolled; });
       return this.root;
     }
     _replaceHTML(result, content) { if (result.parentNode !== content) content.replaceChildren(result); }
@@ -87,13 +89,21 @@ function shellHtml(compact) {
   if (meta.mode === "error") banner = `<div class="fat-banner fat-banner-error" role="alert"><b>${esc(t("StoreUnreadable"))}</b> ${esc(meta.error ?? "")}<div><button type="button" data-action="export-raw">${esc(t("ExportRaw"))}</button><button type="button" data-action="retry">${esc(t("Retry"))}</button></div></div>`;
   else if (gm && meta.mode === "reader") banner = `<div class="fat-banner" role="status">${esc(t("ReadOnlyNotice"))}</div>`;
   if (!vm.available) return `<header class="fat-head">${toggle}</header>${banner}<p>${esc(t("NotShared"))}</p>`;
-  const rows = vm.factions.map((f) => {
+  if (vm.classified && !gm) return `<header class="fat-head">${toggle}</header><p class="fat-classified" role="status">${esc(CLASSIFIED)}</p>`;
+  const rowOf = (f) => {
     const v = Number.isFinite(f.value) ? f.value : null;
+    const rep = f.kind === "reputation";
+    const fill = !rep ? `left:0;width:${clamp(v ?? 0)}%` : `left:${50 + Math.min(0, v ?? 0) / 2}%;width:${Math.abs(v ?? 0) / 2}%`;
+    const notes = [];
+    if (!compact && (gm || rep) && f.band) notes.push(f.band);
+    if (!compact && rep && v !== null) { const tens = influenceTens(v, options().repRounding); notes.push(`Influence ${tens > 0 ? "+" : ""}${tens}`); }
     return `<div class="fat-row"><button type="button" class="fat-faction" ${edit ? `data-action="open" data-id="${esc(f.id)}"` : "disabled"}><span class="fat-dot" style="background:${esc(f.color)}"></span>${esc(f.name)}</button>
-      <div class="fat-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${v === null ? "" : `aria-valuenow="${Math.round(v)}"`} aria-label="${esc(f.name)}"><div class="fat-fill" style="width:${clamp(v ?? 0)}%;background:${esc(f.color)}"></div></div>
-      <span class="fat-value">${v === null ? "" : esc(pct(v))}${!compact && gm && f.band ? `<small>${esc(f.band)}</small>` : ""}</span>
+      <div class="fat-track${rep ? " fat-track-rep" : ""}" role="progressbar" aria-valuemin="${rep ? -100 : 0}" aria-valuemax="100" ${v === null ? "" : `aria-valuenow="${Math.round(v)}"`} aria-label="${esc(f.name)}"><div class="fat-fill" style="${fill};background:${esc(f.color)}"></div></div>
+      <span class="fat-value">${v === null ? "" : esc(fmt(f, v))}${notes.length ? `<small>${esc(notes.join(" · "))}</small>` : ""}</span>
       ${edit && !compact ? `<button type="button" data-action="edit" data-id="${esc(f.id)}" title="${esc(t("Edit"))}" aria-label="${esc(t("Edit"))}"><i class="fa-solid fa-gear"></i></button>` : "<span></span>"}</div>`;
-  }).join("");
+  };
+  const groups = ["attention", "reputation"].map((kind) => [kind, vm.factions.filter((f) => (f.kind ?? "attention") === kind)]).filter(([, list]) => list.length);
+  const rows = groups.map(([kind, list]) => `${groups.length > 1 || kind === "reputation" ? `<h3 class="fat-group">${esc(t(`Kind_scale_${kind}`))}</h3>` : ""}${list.map(rowOf).join("")}`).join("");
   const nav = edit && !compact ? `<nav><button type="button" data-action="add"><i class="fa-solid fa-plus"></i> ${esc(t("AddFaction"))}</button><button type="button" data-action="settings"><i class="fa-solid fa-sliders"></i> ${esc(t("Settings"))}</button></nav>` : "";
   const footer = !compact && gm ? `<footer>${meta.mode !== "error" ? `<button type="button" data-action="export">${esc(t("Export"))}</button>${edit ? `<button type="button" data-action="import">${esc(t("Import"))}</button>` : ""}` : ""}${store.activeCheck ? `<button type="button" data-action="resume-check">${esc(t("ResumeCheck"))}</button>` : ""}</footer>` : "";
   return `<header class="fat-head">${gm && !compact ? `<span class="fat-mode">${esc(t("GMMode"))}</span>` : "<span></span>"}${nav}${toggle}</header>
@@ -137,7 +147,7 @@ async function factionDialog(f) {
   const pend = pendingCollision(f);
   const c = await dialogForm({
     title: f.name, width: 480,
-    content: `<h2><span class="fat-dot" style="background:${esc(f.color)}"></span> ${esc(f.name)}</h2><p>${esc(t("CurrentAttention"))}: <b>${f.attention.toFixed(2)}%</b></p>`,
+    content: `<h2><span class="fat-dot" style="background:${esc(f.color)}"></span> ${esc(f.name)}</h2><p>${esc(t(isReputation(f) ? "CurrentReputation" : "CurrentAttention"))}: <b>${esc(fmt(f, f.attention))}</b></p>`,
     buttons: [{ action: "collision", label: t("Collision"), default: true }, ...(pend ? [{ action: "trace", label: t("ResolveTraces") }] : []), { action: "event", label: t("StoryEvent") }, { action: "adjust", label: t("ManualAdjust") }, { action: "journal", label: t("OpenJournal") }, { action: "cancel", label: t("Close") }]
   });
   if (!c) return;
@@ -150,7 +160,15 @@ async function factionDialog(f) {
 
 function factionFields(v) {
   const m = v.modifier;
-  return `<div class="form-group"><label>${esc(t("FactionName"))}</label><input name="name" value="${esc(v.name)}" required></div>
+  const factionKeys = Object.entries(game.impmal?.config?.factions ?? {});
+  const actors = game.actors.filter((a) => a.type === "character" || a.type === "patron");
+  const option = (value, label, selected) => `<option value="${esc(value)}" ${selected ? "selected" : ""}>${esc(label)}</option>`;
+  const reputation = `<fieldset class="fat-reputation"><legend>${esc(t("ReputationBinding"))}</legend><p class="hint">${esc(t("ReputationHint"))}</p>
+    <div class="form-group"><label>${esc(t("InfluenceFaction"))}</label><select name="influenceKey">${option("", t("InfluenceOwn"), !v.influenceKey)}${factionKeys.map(([k, l]) => option(k, game.i18n.localize(l), v.influenceKey === k)).join("")}</select></div>
+    <div class="fat-checklist">${actors.map((a) => `<label><input type="checkbox" name="actor-${a.id}" ${v.actorIds?.includes(a.id) ? "checked" : ""}> ${esc(a.name)} <small>${esc(t(`Actor_${a.type}`))}</small></label>`).join("")}</div></fieldset>`;
+  return `<div class="form-group"><label>${esc(t("ScaleKind"))}</label><select name="kind">${option("attention", t("Kind_scale_attention"), !isReputation(v))}${option("reputation", t("Kind_scale_reputation"), isReputation(v))}</select></div>
+  ${reputation}
+  <div class="form-group"><label>${esc(t("FactionName"))}</label><input name="name" value="${esc(v.name)}" required></div>
   <div class="form-group"><label>${esc(t("ActivePopulation"))}</label><input name="activePopulation" type="number" min="1" value="${v.activePopulation}"></div>
   <div class="form-group"><label>${esc(t("AttentionDie"))}</label><input name="attentionDie" value="${esc(v.attentionDie)}" placeholder="${esc(t("DieExample"))}"></div>
   <div class="form-group"><label>${esc(t("ModifierType"))}</label><select name="modifierType"><option value="linear" ${m.type === "linear" ? "selected" : ""}>${esc(t("Linear"))}</option><option value="fixed" ${m.type === "fixed" ? "selected" : ""}>${esc(t("Fixed"))}</option></select></div>
@@ -228,8 +246,11 @@ function wireScaleEditor(root) {
 }
 
 function factionFromForm(base, x) {
+  const kind = x.kind === "reputation" ? "reputation" : "attention";
   return makeFaction({
-    ...base, name: String(x.name).trim() || t("NewFaction"), activePopulation: Number(x.activePopulation), attentionDie: String(x.attentionDie).trim(),
+    ...base, kind, influenceKey: x.influenceKey ?? "", actorIds: Object.keys(x).filter((k) => k.startsWith("actor-") && x[k]).map((k) => k.slice(6)),
+    // switching the kind starts from zero: the two scales do not mean the same thing
+    attention: kind === (base.kind ?? "attention") ? base.attention : 0, name: String(x.name).trim() || t("NewFaction"), activePopulation: Number(x.activePopulation), attentionDie: String(x.attentionDie).trim(),
     modifier: x.modifierType === "fixed" ? { type: "fixed", value: Number(x.modifierValue) } : { type: "linear", min: Number(x.modifierMin), max: Number(x.modifierMax), value: Number(x.modifierValue) },
     checkDifficulty: x.checkDifficulty === "" ? null : Number(x.checkDifficulty), color: x.color, description: x.description
   });
@@ -255,7 +276,7 @@ export async function editFaction(f) {
     const data = factionFromForm(base, ans.data);
     await commit((d) => {
       const cur = d.factions.find((x) => x.id === base.id);
-      if (cur) Object.assign(cur, { ...data, id: cur.id, slug: cur.slug, slugAliases: cur.slugAliases, journalId: cur.journalId, attention: cur.attention });
+      if (cur) Object.assign(cur, { ...data, id: cur.id, slug: cur.slug, slugAliases: cur.slugAliases, journalId: cur.journalId, attention: data.kind === cur.kind ? cur.attention : 0 });
       else { data.slug = uniqueSlug(makeSlug(data.name), takenSlugs(d)); d.factions.push(data); }
     });
   } catch (e) { fail(e); }
@@ -276,13 +297,13 @@ async function collisionDialog(f) {
     const out = await commit((d) => {
       const cur = d.factions.find((x) => x.id === f.id); if (!cur) return ABORT;
       const delta = collisionDelta({ population: cur.activePopulation, die, losses });
-      const before = cur.attention; cur.attention = clamp(before + delta);
+      const before = cur.attention; cur.attention = diceValue(cur, delta);
       cur.pendingTrace = { at: Date.now(), losses };
       return { delta, before, after: cur.attention };
     });
     if (out) {
       await logChange(f.id, { label: t("Collision"), detail: `${t("Losses")} ${losses}, ${f.attentionDie} = ${die}`, notes: ans.data.notes, before: out.before, after: out.after });
-      await whisper(f.id, `${t("Collision")}: ${t("Losses")} ${losses}, d = ${die} → ${sign(out.delta, 2)}%`); await traceDialog(f.id);
+      await whisper(f.id, `${t("Collision")}: ${t("Losses")} ${losses}, d = ${die} → ${fmtDelta(f, out.after - out.before)}`); await traceDialog(f.id);
     }
   } catch (e) { fail(e); }
 }
@@ -292,7 +313,7 @@ async function traceDialog(factionId) {
   const o = options();
   const ans = await dialogForm({
     title: t("TraceQuestion"),
-    content: `<p>${esc(t("TraceQuestion"))}</p><p>${esc(t("AttentionAfterCollision"))}: <b>${f.attention.toFixed(2)}%</b></p><p>${esc(t("IfNoAttempt"))}: ×${esc(o.noAttemptMultiplier)}</p>`,
+    content: `<p>${esc(t("TraceQuestion"))}</p><p>${esc(t("AttentionAfterCollision"))}: <b>${esc(fmt(f, f.attention))}</b></p><p>${esc(t("IfNoAttempt"))}: ×${esc(o.noAttemptMultiplier)}</p>`,
     buttons: [{ action: "attempt", label: t("AttemptTrace"), default: true }, { action: "none", label: t("NoAttempt") }, { action: "later", label: t("DecideLater") }]
   });
   if (!ans) return;
@@ -304,40 +325,40 @@ async function traceDialog(factionId) {
         const cur = d.factions.find((x) => x.id === factionId); if (!cur) return ABORT;
         const extra = noAttemptPenalty(currentModifier(cur, o), mult);
         const before = cur.attention;
-        cur.attention = clamp(before + extra); cur.pendingTrace = null;
+        cur.attention = diceValue(cur, extra); cur.pendingTrace = null;
         return { extra, before, after: cur.attention };
       });
       if (out) {
         await logChange(factionId, { label: t("NoAttempt"), detail: `×${mult}`, before: out.before, after: out.after });
-        await whisper(factionId, `${t("NoAttemptBreakdown")} ×${mult}: ${sign(out.extra, 2)}%`);
+        await whisper(factionId, `${t("NoAttemptBreakdown")} ×${mult}: ${fmtDelta(f, out.after - out.before)}`);
       }
     }
   } catch (e) { fail(e); }
 }
 
 async function storyEventDialog(f) {
-  const ans = await dialogForm({ title: t("StoryEvent"), content: `<div class="form-group"><label>${esc(t("EventName"))}</label><input name="name" required></div><div class="form-group"><label>${esc(t("EventNotes"))}</label><textarea name="notes"></textarea></div><div class="form-group"><label>${esc(t("AttentionChange"))}</label><input name="delta" type="number" step="0.1" value="1"></div>`, buttons: buttons(t("Apply")) });
+  const ans = await dialogForm({ title: t("StoryEvent"), content: `<div class="form-group"><label>${esc(t("EventName"))}</label><input name="name" required></div><div class="form-group"><label>${esc(t("EventNotes"))}</label><textarea name="notes"></textarea></div><div class="form-group"><label>${esc(t(isReputation(f) ? "ReputationChange" : "AttentionChange"))}</label><input name="delta" type="number" step="0.1" value="1"></div>`, buttons: buttons(t("Apply")) });
   if (ans?.action !== "ok") return;
   const delta = Number(ans.data.delta);
   if (!Number.isFinite(delta)) { ui.notifications.error(t("InvalidSettings")); return; }
   try {
     const out = await commit((d) => {
       const cur = d.factions.find((x) => x.id === f.id); if (!cur) return ABORT;
-      const before = cur.attention; cur.attention = clamp(before + delta);
+      const before = cur.attention; cur.attention = clampValue(cur, before + delta);
       return { before, after: cur.attention };
     });
     if (out) {
       await logChange(f.id, { label: `${t("StoryEvent")}: ${ans.data.name || "—"}`, notes: ans.data.notes, before: out.before, after: out.after });
-      await whisper(f.id, `${ans.data.name}: ${sign(out.after - out.before, 2)}%`);
+      await whisper(f.id, `${ans.data.name}: ${fmtDelta(f, out.after - out.before)}`);
     }
   } catch (e) { fail(e); }
 }
 
 async function adjustDialog(f) {
-  const ans = await dialogForm({ title: t("ManualAdjust"), content: `<div class="form-group"><label>${esc(t("NewAttention"))}</label><input name="value" type="number" min="0" max="100" step="0.1" value="${f.attention}"></div><div class="form-group"><label>${esc(t("Reason"))}</label><textarea name="reason"></textarea></div>`, buttons: buttons(t("Save")) });
+  const ans = await dialogForm({ title: t("ManualAdjust"), content: `<div class="form-group"><label>${esc(t(isReputation(f) ? "NewReputation" : "NewAttention"))}</label><input name="value" type="number" min="${minValue(f)}" max="100" step="0.1" value="${f.attention}"></div><div class="form-group"><label>${esc(t("Reason"))}</label><textarea name="reason"></textarea></div>`, buttons: buttons(t("Save")) });
   if (ans?.action !== "ok") return;
   const v = Number(ans.data.value);
-  if (ans.data.value === "" || !Number.isFinite(v) || v < 0 || v > 100) { ui.notifications.error(t("InvalidSettings")); return; }
+  if (ans.data.value === "" || !Number.isFinite(v) || v < minValue(f) || v > 100) { ui.notifications.error(t("InvalidSettings")); return; }
   try {
     const out = await commit((d) => {
       const cur = d.factions.find((x) => x.id === f.id); if (!cur) return ABORT;
@@ -351,7 +372,7 @@ async function adjustDialog(f) {
 async function whisper(factionId, text) {
   if (!options().chatWhisperBreakdown) return;
   const f = getFaction(factionId); if (!f) return;
-  await notifyGM(`<h3>${esc(f.name)} — ${esc(t("CalculationBreakdown"))}</h3><p>${esc(text)}</p><p>${esc(t("CurrentAttention"))}: <b>${f.attention.toFixed(2)}%</b></p>`);
+  await notifyGM(`<h3>${esc(f.name)} — ${esc(t("CalculationBreakdown"))}</h3><p>${esc(text)}</p><p>${esc(t("CurrentAttention"))}: <b>${esc(fmt(f, f.attention))}</b></p>`);
 }
 
 async function openFactionJournal(f) {
@@ -378,8 +399,12 @@ async function settingsDialog() {
   const scaleBlock = `<fieldset class="fat-scale"><legend>${esc(t("ScaleTitle"))}</legend><p class="hint">${esc(t("ScaleHint"))}</p>
     <table><thead><tr><th>${esc(t("ScaleFrom"))}</th><th>${esc(t("ScaleTo"))}</th><th>${esc(t("ScaleName"))}</th><th>${esc(t("ScalePenalty"))}</th><th></th></tr></thead><tbody data-fat-scale>${scaleOf(o).map((r, i) => scaleRow(i, r)).join("")}</tbody></table>
     <div class="fat-actions-row"><button type="button" data-fat-addrow><i class="fa-solid fa-plus"></i> ${esc(t("ScaleAddRow"))}</button><button type="button" data-fat-resetscale>${esc(t("ScaleReset"))}</button></div></fieldset>`;
-  const content = `<div class="fat-scroll">${skillsBlock}${scaleBlock}
-  ${chk("visible", o.visibility === "players", "VisibleToPlayers")}
+  const names = repNames(o);
+  const ranges = ["−100…−60", "−60…−30", "−30…−10", "−10…+10", "+10…+30", "+30…+60", "+60…+100"];
+  const repBlock = `<fieldset><legend>${esc(t("ReputationScale"))}</legend>${names.map((n, i) => `<div class="form-group"><label>${ranges[i]}</label><input name="rep-${i}" value="${esc(n)}"></div>`).join("")}
+    ${row("ReputationRounding", sel("repRounding", o.repRounding, [["floor", "RepFloor"], ["trunc", "RepTrunc"]]))}</fieldset>`;
+  const content = `<div class="fat-scroll">${skillsBlock}${scaleBlock}${repBlock}
+  ${row("Visibility", sel("visibility", o.visibility, [["gm", "VisibilityGM"], ["classified", "VisibilityClassified"], ["players", "VisibleToPlayers"]]))}
   ${row("NoAttemptMultiplier", num("noAttemptMultiplier", o.noAttemptMultiplier, 'step="0.05" min="0"'))}
   ${row("SuccessThreshold", num("successThreshold", o.successThreshold))}
   ${row("ModifierRounding", sel("modifierRounding", o.modifierRounding, [["round", "RoundNearest"], ["floor", "RoundDown"], ["ceil", "RoundUp"]]))}
@@ -401,7 +426,8 @@ async function settingsDialog() {
   if (scale.some((r) => !r.label)) { ui.notifications.error(`${t("InvalidScale")} ${t("ScaleNameRequired")}`); return; }
   const next = {
     ...o, checkSkills: [...new Set(String(x.checkSkills ?? "").split(",").map(canonicalEntry).filter(Boolean))],
-    visibility: x.visible ? "players" : "gm", scale,
+    visibility: x.visibility, scale, repRounding: x.repRounding,
+    repNames: defaultRepNames().map((name, i) => { const typed = String(x[`rep-${i}`] ?? "").trim(); return typed === name ? "" : typed; }),
     noAttemptMultiplier: Number(x.noAttemptMultiplier), successThreshold: Number(x.successThreshold),
     modifierRounding: x.modifierRounding, criticalFailureEnabled: x.criticalFailureEnabled, doubleOnCritical: x.doubleOnCritical,
     critFailRange: x.critFailRange ?? o.critFailRange, critSuccessRange: x.critSuccessRange ?? o.critSuccessRange, bonusThreshold: Number(x.bonusThreshold),

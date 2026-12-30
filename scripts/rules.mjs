@@ -25,6 +25,36 @@ export const COLOR_RE = /^#[0-9a-f]{6}$/i;
 export const PARTICIPANT_STATUSES = Object.freeze(["pending", "submitted", "declined"]);
 
 /* ------------------------------------------------------------------ */
+/*  Scale kinds: "attention" (0..100) and "reputation" (-100..100)     */
+/* ------------------------------------------------------------------ */
+
+export const isReputation = (f) => f?.kind === "reputation";
+export const minValue = (f) => (isReputation(f) ? -100 : 0);
+export const clampValue = (f, v) => clamp(Number(v) || 0, minValue(f), 100);
+/** Dice deltas are "trouble": they raise attention and lower reputation. -100 is the "reset" bonus. */
+export function diceValue(f, delta) {
+  if (!isReputation(f)) return clampValue(f, f.attention + delta);
+  return delta <= -100 ? 0 : clampValue(f, f.attention - delta);
+}
+/** Penalty tables and modifiers are defined on 0..100: reputation uses the strength of the relation. */
+export const strength = (f) => Math.abs(f.attention);
+/** Whole tens of reputation, i.e. the Influence it grants. */
+export function influenceTens(value, rounding = "floor") {
+  const tens = Math.round(value * 1e6) / 1e7;
+  return (rounding === "trunc" ? Math.trunc(tens) : Math.floor(tens)) || 0;
+}
+export const REPUTATION_BOUNDS = Object.freeze([-60, -30, -10, 10, 30, 60]);
+export function reputationBand(value) {
+  if (value <= -60) return 0;
+  if (value <= -30) return 1;
+  if (value <= -10) return 2;
+  if (value < 10) return 3;
+  if (value < 30) return 4;
+  if (value < 60) return 5;
+  return 6;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Collision, scale, modifiers                                       */
 /* ------------------------------------------------------------------ */
 
@@ -66,7 +96,9 @@ export function noAttemptPenalty(modifier, multiplier) {
 export function failurePenalty(attentionBefore, table = DEFAULT_FAILURE_TABLE, { critical = false, doubleOnCritical = true } = {}) {
   if (!finite(attentionBefore) || attentionBefore < 0 || attentionBefore > 100) throw new ValidationError("Attention must be between 0 and 100.", "attentionBefore");
   if (!Array.isArray(table) || !table.length) throw new ValidationError("Failure table must not be empty.", "table");
-  const row = table.find((x) => attentionBefore >= x.min && attentionBefore <= x.max);
+  // Rows are whole numbers but attention may be fractional: 9.5 sits between 0-9 and 10-24. It belongs to the next band up,
+  // the same one the window shows.
+  const row = [...table].sort((a, b) => a.min - b.min).find((x) => attentionBefore <= x.max);
   if (!row || !finite(row.value) || row.value < 0) throw new ValidationError("Failure table does not cover attention value.", "table");
   return clamp(row.value * (critical && doubleOnCritical ? 2 : 1));
 }
@@ -267,7 +299,7 @@ export function validateStore(raw, { allowActiveCheck = false } = {}) {
     if (typeof f.name !== "string" || !f.name.trim()) errors.push(`${at}.name is required.`);
     if (!finite(f.activePopulation) || f.activePopulation < 1) errors.push(`${at}.activePopulation must be >= 1.`);
     if (typeof f.attentionDie !== "string" || !DIE_RE.test(f.attentionDie)) errors.push(`${at}.attentionDie must match NdN.`);
-    if (!finite(f.attention) || f.attention < 0 || f.attention > 100) errors.push(`${at}.attention must be between 0 and 100.`);
+    if (!finite(f.attention) || f.attention < minValue(f) || f.attention > 100) errors.push(`${at}.attention must be between ${minValue(f)} and 100.`);
     if (typeof f.color !== "string" || !COLOR_RE.test(f.color)) errors.push(`${at}.color must be #rrggbb.`);
     if (f.checkDifficulty !== null && !finite(f.checkDifficulty)) errors.push(`${at}.checkDifficulty must be a number or null.`);
     if (f.modifier === undefined) { /* sanitised to the default later */ }
@@ -296,7 +328,7 @@ export function validateStore(raw, { allowActiveCheck = false } = {}) {
     if (!ids.has(e.factionId)) errors.push(`${at} references unknown faction.`);
     if (!finite(e.at)) errors.push(`${at}.at must be a number.`);
     if (typeof e.type !== "string" || !e.type) errors.push(`${at}.type is required.`);
-    for (const key of ["before", "after"]) if (e[key] !== undefined && (!finite(e[key]) || e[key] < 0 || e[key] > 100)) errors.push(`${at}.${key} must be between 0 and 100.`);
+    for (const key of ["before", "after"]) if (e[key] !== undefined && (!finite(e[key]) || e[key] < -100 || e[key] > 100)) errors.push(`${at}.${key} must be between -100 and 100.`);
     for (const key of ["delta", "roll", "losses", "groupSL"]) if (e[key] !== undefined && e[key] !== null && !finite(e[key])) errors.push(`${at}.${key} must be a number.`);
     if (e.participants !== undefined && (!Array.isArray(e.participants) || e.participants.some((p) => !isObj(p)))) errors.push(`${at}.participants must be an array of objects.`);
   }

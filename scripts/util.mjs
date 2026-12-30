@@ -12,6 +12,10 @@ export const clamp = (n, a = 0, b = 100) => Math.min(b, Math.max(a, Number(n) ||
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const sign = (n, digits = 0) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(digits)}`;
 export const pct = (n) => `${Number(n).toFixed(1)}%`;
+/** A faction value as written for its kind: "37.5%" or "+37.5". */
+export const fmt = (f, n) => (f?.kind === "reputation" ? `${n > 0 ? "+" : ""}${Number(n).toFixed(1)}` : pct(n));
+export const fmtDelta = (f, n) => `${sign(n, 2)}${f?.kind === "reputation" ? "" : "%"}`;
+export const CLASSIFIED = "[Classified, Access Denied]";
 
 /** Tiny synchronous event emitter. Keeps state/checks/ui acyclic. */
 export const bus = (() => {

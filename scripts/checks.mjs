@@ -1,6 +1,7 @@
 /** Group trace check: GM side (start, collect, review, apply) and player side (prompt, roll, answer). */
 import { resolveTraceCheck, parseRanges, inRanges } from "./rules.mjs";
-import { ID, t, uid, clone, clamp, esc, sign, pct, bus, dialogForm, gmRecipients, notifyGM } from "./util.mjs";
+import { ID, t, uid, clone, esc, sign, bus, dialogForm, gmRecipients, notifyGM, fmt, fmtDelta } from "./util.mjs";
+import { diceValue, strength } from "./rules.mjs";
 import { skillLabel, rollSkill as nativeRoll, hasNativeTest } from "./adapters.mjs";
 import { logChange } from "./log.mjs";
 import { store, meta, commit, ABORT, canWrite, getFaction, options, thresholdFor, failureTableOf } from "./state.mjs";
@@ -147,12 +148,12 @@ export async function confirmCheck(checkId, entries) {
       }
     }
     const threshold = thresholdFor(f, o);
-    const r = resolveTraceCheck({ participants: check.participants, threshold, criticalEnabled: !!o.criticalFailureEnabled, attention: f.attention, failureTable: failureTableOf(o), doubleOnCritical: !!o.doubleOnCritical, bonus: bonusOf(o) });
+    const r = resolveTraceCheck({ participants: check.participants, threshold, criticalEnabled: !!o.criticalFailureEnabled, attention: strength(f), failureTable: failureTableOf(o), doubleOnCritical: !!o.doubleOnCritical, bonus: bonusOf(o) });
     const before = f.attention;
-    f.attention = clamp(before + r.delta);
+    f.attention = diceValue(f, r.delta);
     const rows = check.participants.map((p) => ({ name: userName(p.userId), status: p.status, sl: p.sl, skill: p.skill, critical: p.critical, criticalSuccess: p.criticalSuccess, gm: p.gmEntered || p.gmEdited }));
     draft.activeCheck = null;
-    return { r, rows, factionId: f.id, name: f.name, before, after: f.attention, edits, zeroedNames: r.zeroed.map((p) => userName(p.userId)) };
+    return { r, rows, kind: f.kind, factionId: f.id, name: f.name, before, after: f.attention, edits, zeroedNames: r.zeroed.map((p) => userName(p.userId)) };
   });
   if (!out) return null;
   const people = out.rows.map((p) => p.status === "submitted" ? `${p.name} ${sign(p.sl)}${p.skill ? ` (${skillLabel(p.skill)})` : ""}${p.critical ? ` ${t("Critical")}` : ""}${p.criticalSuccess ? ` ${t("CriticalSuccess")}` : ""}${p.gm ? ` [${t("FlagGM")}]` : ""}` : `${p.name} — ${t("NotRolledPending")}`).join("; ");
@@ -173,7 +174,7 @@ export async function discardCheck(checkId) {
   return !!out;
 }
 
-async function whisperCheckBreakdown({ r, name, before, after, zeroedNames, edits }) {
+async function whisperCheckBreakdown({ r, kind, name, before, after, zeroedNames, edits }) {
   const reason = t(`Kind_${r.kind}`);
   const lines = [
     `<p>${esc(reason)}. ${esc(t("GroupSL"))}: <b>${sign(r.total)}</b> (${esc(t("Threshold"))}: ${r.threshold}).</p>`,
@@ -181,7 +182,7 @@ async function whisperCheckBreakdown({ r, name, before, after, zeroedNames, edit
     r.criticalSuccess ? `<p>${esc(t("HasCriticalSuccess"))}</p>` : "",
     zeroedNames.length ? `<p>${esc(t("CountedAsZero"))}: ${esc(zeroedNames.join(", "))}</p>` : "",
     edits.length ? `<p>${esc(t("GMEdits"))}: ${esc(edits.map((e) => e.field !== "sl" ? `${userName(e.userId)}: ${t(e.field === "critical" ? "Critical" : "CriticalSuccess")} ${e.from ? "✓" : "—"} → ${e.to ? "✓" : "—"}` : `${userName(e.userId)}: ${t("SL")} ${e.from === null ? "—" : sign(e.from)} → ${sign(e.to)}`).join("; "))}</p>` : "",
-    `<p>${esc(t("AttentionChange"))}: ${sign(after - before, 2)}% (${pct(before)} → ${pct(after)})</p>`
+    `<p>${esc(t("AttentionChange"))}: ${fmtDelta({ kind }, after - before)} (${fmt({ kind }, before)} → ${fmt({ kind }, after)})</p>`
   ];
   await notifyGM(`<h3>${esc(name)} — ${esc(t("CalculationBreakdown"))}</h3>${lines.join("")}`);
 }
@@ -281,9 +282,9 @@ function makeReviewClass() {
         return { userId: p.userId, status: counted ? "submitted" : p.status, sl: counted ? e.sl : null, critical: counted ? e.critical : false, criticalSuccess: counted ? e.criticalSuccess : false };
       });
       let r;
-      try { r = resolveTraceCheck({ participants, threshold: thresholdFor(f, o), criticalEnabled: !!o.criticalFailureEnabled, attention: f.attention, failureTable: failureTableOf(o), doubleOnCritical: !!o.doubleOnCritical, bonus: bonusOf(o) }); } catch (e) { box.textContent = e.message; return; }
-      const after = clamp(f.attention + r.delta);
-      box.innerHTML = `<b>${esc(t("GroupSL"))}: ${sign(r.total)}</b> · ${esc(t("Threshold"))}: ${r.threshold} → <b>${esc(t(`Kind_${r.kind}`))}</b>${r.criticalNeutralized ? ` · ${esc(t(r.neutralizedBy === "success" ? "CriticalNeutralizedBySuccess" : "CriticalNeutralized"))}` : ""}${r.accepted.length ? "" : `<br><b>${esc(t("NoRollsWarning"))}</b>`}<br>${esc(t("AttentionChange"))}: ${sign(after - f.attention, 2)}% (${pct(f.attention)} → ${pct(after)})${r.zeroed.length ? `<br>${esc(t("CountedAsZero"))}: ${esc(r.zeroed.map((p) => userName(p.userId)).join(", "))}` : ""}`;
+      try { r = resolveTraceCheck({ participants, threshold: thresholdFor(f, o), criticalEnabled: !!o.criticalFailureEnabled, attention: strength(f), failureTable: failureTableOf(o), doubleOnCritical: !!o.doubleOnCritical, bonus: bonusOf(o) }); } catch (e) { box.textContent = e.message; return; }
+      const after = diceValue(f, r.delta);
+      box.innerHTML = `<b>${esc(t("GroupSL"))}: ${sign(r.total)}</b> · ${esc(t("Threshold"))}: ${r.threshold} → <b>${esc(t(`Kind_${r.kind}`))}</b>${r.criticalNeutralized ? ` · ${esc(t(r.neutralizedBy === "success" ? "CriticalNeutralizedBySuccess" : "CriticalNeutralized"))}` : ""}${r.accepted.length ? "" : `<br><b>${esc(t("NoRollsWarning"))}</b>`}<br>${esc(t("AttentionChange"))}: ${fmtDelta(f, after - f.attention)} (${fmt(f, f.attention)} → ${fmt(f, after)})${r.zeroed.length ? `<br>${esc(t("CountedAsZero"))}: ${esc(r.zeroed.map((p) => userName(p.userId)).join(", "))}` : ""}`;
     }
 
     async act(action) {

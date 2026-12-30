@@ -1,5 +1,5 @@
 /** Per-faction log: a GM-only journal that receives a line for every change of attention. Active GM only. */
-import { ID, t, esc, sign, pct } from "./util.mjs";
+import { ID, t, esc, fmt, fmtDelta } from "./util.mjs";
 import { commit, canWrite, getFaction, ABORT } from "./state.mjs";
 
 let queue = Promise.resolve();
@@ -25,7 +25,8 @@ export async function ensureLog(factionId) {
 export function logChange(factionId, { label, detail = "", notes = "", before = null, after = null, extraHtml = "" }) {
   if (!canWrite()) return Promise.resolve();
   const stamp = new Date().toLocaleString();
-  const change = Number.isFinite(before) && Number.isFinite(after) ? ` ${esc(t("AttentionChange"))}: <b>${sign(after - before, 2)}%</b> (${pct(before)} → ${pct(after)}).` : "";
+  const f = getFaction(factionId);
+  const change = Number.isFinite(before) && Number.isFinite(after) ? ` ${esc(t("AttentionChange"))}: <b>${fmtDelta(f, after - before)}</b> (${fmt(f, before)} → ${fmt(f, after)}).` : "";
   const html = `<p><strong>${esc(stamp)}</strong> — <em>${esc(label)}</em>${detail ? `: ${esc(detail)}.` : "."}${change}${notes ? `<br>${esc(notes)}` : ""}${extraHtml}</p>`;
   queue = queue.then(async () => {
     const journal = await ensureLog(factionId);

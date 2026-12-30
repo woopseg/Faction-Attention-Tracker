@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2
+- Fixed: a failed trace check could not be confirmed while the faction's value was between two bands (9.1-9.9, 24.1-24.9 and so on). Such a value now takes the penalty of the next band up, the one the window shows.
+
+## 0.5.1
+- Classified notice now reads "Access Denied"; the Influence key is shared with drawings.
+
+## 0.5.0
+- The faction list scrolls inside the window.
+- Two scale types: Scrutiny (the former attention scale, 0..100) and Reputation (-100..100) bound to ImpMal Influence.
+- New player visibility mode: classified in the window, still available to drawings.
+
 ## 0.4.0
 - **Faction log.** "Open log" opens a GM-only journal per faction. Every change appends a line there: collision (losses, die, notes), story event (name, notes), manual adjustment (reason), no-attempt penalty, trace-check result (group SL, each participant, GM edits, critical effects), discarded checks, always with the date and "% before → after". No history is kept inside the module itself.
 - **Attention scale** is one editable table in Settings: range, name and the penalty added when a trace check fails. It replaces the hard-coded names and the JSON failure table, and applies to all factions at once. "Reset to default" restores the original seven bands.
